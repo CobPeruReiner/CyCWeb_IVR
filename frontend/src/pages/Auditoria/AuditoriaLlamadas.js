@@ -65,7 +65,7 @@ export const AuditoriaLlamadas = () => {
         );
     };
 
-    const audioTemplate = (row) => <Button icon="pi pi-play" className="p-button-rounded p-button-success p-button-text p-button-sm" tooltip="Escuchar la llamada" onClick={() => setAudio(row)} />;
+    const audioTemplate = (row) => <Button icon="pi pi-play" className="p-button-rounded p-button-success p-button-text p-button-sm" title="Escuchar la llamada" onClick={() => setAudio(row)} />;
 
     const segundosTemplate = (row) => (row.segundos != null ? row.segundos + " s" : "en curso");
 

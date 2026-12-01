@@ -371,7 +371,7 @@ export const PanelGestion = (props) => {
     const audioBodyTemplate = (rowData) => {
         if (!rowData.audio_estado) return null;
         if (rowData.audio_url) {
-            return <Button icon="pi pi-play" className="p-button-rounded p-button-success p-button-text p-button-sm" tooltip="Escuchar la llamada" onClick={() => setAudioGestion(rowData)} />;
+            return <Button icon="pi pi-play" className="p-button-rounded p-button-success p-button-text p-button-sm" title="Escuchar la llamada" onClick={() => setAudioGestion(rowData)} />;
         }
         if (rowData.audio_estado === "NO_COINCIDE") {
             return <i className="pi pi-info-circle" title="Esta gestión no es del cliente de la llamada: no se le unió audio" style={{ color: "#999" }} />;
@@ -379,7 +379,7 @@ export const PanelGestion = (props) => {
         if (rowData.audio_estado === "SIN_AUDIO") {
             return <i className="pi pi-ban" title="No se encontró la grabación" style={{ color: "#999" }} />;
         }
-        return <Button icon={buscandoAudio === rowData.id ? "pi pi-spin pi-spinner" : "pi pi-clock"} className="p-button-rounded p-button-warning p-button-text p-button-sm" tooltip="Audio en preparación: clic para buscarlo" disabled={buscandoAudio === rowData.id} onClick={() => buscarAudio(rowData)} />;
+        return <Button icon={buscandoAudio === rowData.id ? "pi pi-spin pi-spinner" : "pi pi-clock"} className="p-button-rounded p-button-warning p-button-text p-button-sm" title="Audio en preparación: clic para buscarlo" disabled={buscandoAudio === rowData.id} onClick={() => buscarAudio(rowData)} />;
     };
 
     const stateBodyTemplatePhone = (rowData) => {
