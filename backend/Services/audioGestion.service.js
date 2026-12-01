@@ -51,7 +51,12 @@ const buscarGrabacion = async (fila) => {
   const desde = fila.url_epoch ? fila.url_epoch - 300 : registroEpoch - 3 * 3600;
   const hasta = registroEpoch + 120;
 
-  const filtroUsuario = fila.vicidial_user ? "AND r.user = :usuario" : "";
+  // Si VICIdial mandó el call_id (caller_code) o el uniqueid, se busca esa llamada exacta.
+  // recording_log.vicidial_id = caller_code (MANUAL) o uniqueid (PREDICTIVO).
+  const exacta = Boolean(fila.caller_code || fila.uniqueid);
+  const filtro = exacta
+    ? "AND (r.vicidial_id IN (:cc, :uid) OR cu.caller_code = :cc)"
+    : `${fila.vicidial_user ? "AND r.user = :usuario" : ""} AND r.start_epoch BETWEEN :desde AND :hasta`;
 
   const [grabacion] = await dbAmarillo.query(
     `
@@ -73,13 +78,19 @@ const buscarGrabacion = async (fila) => {
     LEFT JOIN call_log cu ON cu.uniqueid = r.vicidial_id
     LEFT JOIN call_log cc ON cc.caller_code = r.vicidial_id
     WHERE r.lead_id = :lead
-      ${filtroUsuario}
-      AND r.start_epoch BETWEEN :desde AND :hasta
+      ${filtro}
     ORDER BY r.start_epoch DESC
     LIMIT 1
     `,
     {
-      replacements: { lead: fila.lead_id, usuario: fila.vicidial_user, desde, hasta },
+      replacements: {
+        lead: fila.lead_id,
+        usuario: fila.vicidial_user,
+        desde,
+        hasta,
+        cc: fila.caller_code || "-",
+        uid: fila.uniqueid || "-",
+      },
       type: QueryTypes.SELECT,
     },
   );
@@ -92,6 +103,7 @@ const datosDesdeGrabacion = (g) => {
   const esCodigo = /^[MV]/.test(vid);
   const callerCode = g.caller_code || (esCodigo ? vid : null);
   const uniqueid = g.uniqueid || (!esCodigo && vid ? vid : null);
+  // (si VICIdial no lo devolvió, se conserva lo que llegó en la URL; ver resolverFila)
 
   const conversacion = g.rec_length != null ? Number(g.rec_length) : null;
   const timbrado =
@@ -124,6 +136,9 @@ const resolverFila = async (fila) => {
 
   const g = await buscarGrabacion(fila);
   const datos = g ? datosDesdeGrabacion(g) : {};
+  if (!datos.caller_code && fila.caller_code) datos.caller_code = fila.caller_code;
+  if (!datos.uniqueid && fila.uniqueid) datos.uniqueid = fila.uniqueid;
+  if (!datos.tipo_llamada) datos.tipo_llamada = tipoLlamada(datos.caller_code || fila.caller_code);
   const listo = Boolean(datos.location);
 
   let estado = "PENDIENTE";
@@ -162,8 +177,8 @@ const registrarLlamadaGestion = async ({ idGestion, identificador, idCartera, id
     const [id] = await db.query(
       `INSERT INTO ${TABLA}
         (id_gestion, identificador, id_cartera, idpersonal, lead_id, phone_number, vicidial_user,
-         server_ip, url_epoch, estado, intentos, fecha_registro)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', 0, ?)`,
+         server_ip, url_epoch, caller_code, uniqueid, tipo_llamada, estado, intentos, fecha_registro)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', 0, ?)`,
       {
         replacements: [
           aEntero(idGestion),
@@ -175,6 +190,9 @@ const registrarLlamadaGestion = async ({ idGestion, identificador, idCartera, id
           limpiar(vicidial.user, 20),
           limpiar(vicidial.server_ip, 15),
           aEntero(vicidial.epoch),
+          limpiar(vicidial.call_id, 20),
+          limpiar(vicidial.uniqueid, 20),
+          tipoLlamada(limpiar(vicidial.call_id, 20)),
           ahoraLima(),
         ],
         type: QueryTypes.INSERT,
