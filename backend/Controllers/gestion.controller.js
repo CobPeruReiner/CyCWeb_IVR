@@ -1289,6 +1289,53 @@ const getAudioGestion = async (req, res) => {
   }
 };
 
+// Reproduce el MP3 de VICIdial a través del CyC Web
+// (el Apache de VICIdial rechaza con 403 las descargas directas desde el navegador).
+const getAudioGestionMp3 = async (req, res) => {
+  try {
+    const audio = await obtenerAudioGestion(parseInt(req.params.idGestion, 10));
+    if (!audio || !audio.location)
+      return res.status(404).json({ error: "El audio aún no está disponible" });
+
+    // Solo se reenvían grabaciones del servidor de VICIdial configurado
+    const url = new URL(audio.location);
+    const hostPermitido = process.env.DB_HOST_AMARILLO;
+    if (url.hostname !== hostPermitido || !url.pathname.startsWith("/RECORDINGS/"))
+      return res.status(400).json({ error: "Ubicación de audio no permitida" });
+
+    const headers = {};
+    if (req.headers.range) headers.Range = req.headers.range;
+
+    const origen = await fetch(url.toString(), { headers });
+    if (!origen.ok && origen.status !== 206) {
+      console.error("[audio] VICIdial respondió", origen.status, "para", url.toString());
+      return res
+        .status(502)
+        .json({ error: "No se pudo obtener el audio de VICIdial", estado: origen.status });
+    }
+
+    res.status(origen.status);
+    // VICIdial marca los MP3 como "application/forcedownload"; se envían como audio para poder reproducirlos
+    res.setHeader("Content-Type", "audio/mpeg");
+    ["content-length", "content-range", "accept-ranges", "last-modified"].forEach((h) => {
+      const v = origen.headers.get(h);
+      if (v) res.setHeader(h, v);
+    });
+    const nombre = (audio.filename || "audio_" + audio.id_gestion) + ".mp3";
+    res.setHeader(
+      "Content-Disposition",
+      `${req.query.descargar ? "attachment" : "inline"}; filename="${nombre}"`,
+    );
+
+    const { Readable } = require("stream");
+    Readable.fromWeb(origen.body).pipe(res);
+  } catch (error) {
+    console.error("[audio] getAudioGestionMp3:", error.message);
+    if (!res.headersSent)
+      res.status(500).json({ error: "Error en getAudioGestionMp3", detalle: error.message });
+  }
+};
+
 const updateDireccion = async (req, res) => {
   try {
     const {
@@ -1500,6 +1547,7 @@ const addTelefono = async (req, res) => {
 
 module.exports = {
   getAudioGestion,
+  getAudioGestionMp3,
   getGuiTable,
   getGestionByIdentificador,
   getHistorialRecords,

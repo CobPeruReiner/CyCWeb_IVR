@@ -111,6 +111,8 @@ const datosDesdeGrabacion = (g) => {
   let total = null;
   if (g.call_start_epoch && g.rec_end_epoch) total = Math.max(0, Number(g.rec_end_epoch) - Number(g.call_start_epoch));
   else if (conversacion != null) total = conversacion + (timbrado || 0);
+  // por redondeo de segundos el total nunca debe ser menor que timbrado + conversación
+  if (total != null && conversacion != null) total = Math.max(total, conversacion + (timbrado || 0));
 
   return {
     recording_id: g.recording_id,

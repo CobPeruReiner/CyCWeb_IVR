@@ -1455,9 +1455,9 @@ export const PanelGestion = (props) => {
                                     <p style={{ margin: "0 0 0.75rem" }}>
                                         <b>Tipo:</b> {audioGestion.audio_tipo || "-"} &nbsp; <b>Conversación:</b> {audioGestion.audio_seg_conversacion != null ? audioGestion.audio_seg_conversacion + " seg" : "-"}
                                     </p>
-                                    <audio key={audioGestion.audio_url} src={audioGestion.audio_url} controls autoPlay preload="auto" style={{ width: "100%" }} />
+                                    <audio key={audioGestion.id} src={`${process.env.REACT_APP_ROUTE_API}gestion/audio/${audioGestion.id}/mp3`} controls autoPlay preload="auto" style={{ width: "100%" }} />
                                     <div style={{ textAlign: "right", marginTop: "0.5rem" }}>
-                                        <a href={audioGestion.audio_url} target="_blank" rel="noopener noreferrer" download>
+                                        <a href={`${process.env.REACT_APP_ROUTE_API}gestion/audio/${audioGestion.id}/mp3?descargar=1`} target="_blank" rel="noopener noreferrer">
                                             Descargar MP3
                                         </a>
                                     </div>
