@@ -18,6 +18,7 @@ import { Divider } from "primereact/divider";
 import { Card } from "primereact/card";
 import PanelContext from "../context/Panel/PanelContext";
 import { DialogFormAgenVentas } from "./DialogFormAgenVentas";
+import { getVicidialCall } from "../utils/vicidialCall";
 
 // ================================================================================================================================
 import { Toast } from "primereact/toast";
@@ -220,6 +221,9 @@ export const DialogFormGestion = (props) => {
         if (props.selectedCarteraId === 75 && arrayEfectosAV.includes(formGestion.idefecto)) {
             formGestion.addAV = 1;
         } else formGestion.addAV = 0;
+
+        // Llamada de VICIdial (si la ficha se abrió desde el Formulario Web) para enlazar el audio
+        formGestion.vicidial = getVicidialCall();
 
         setShowLoading(true);
 

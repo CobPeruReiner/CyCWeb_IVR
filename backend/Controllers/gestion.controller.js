@@ -4,6 +4,11 @@ const { db } = require("../config/database_v1");
 const moment = require("moment-timezone");
 const axios = require("axios");
 const https = require("https");
+const {
+  registrarLlamadaGestion,
+  obtenerAudioGestion,
+  audiosPorGestiones,
+} = require("../Services/audioGestion.service");
 
 dotenv.config({ path: "./.env" });
 
@@ -239,6 +244,16 @@ const getHistorialRecords = async (req, res) => {
     const historialRecords = await db.query(queryString, {
       replacements: { idTabla, identificador },
       type: QueryTypes.SELECT,
+    });
+
+    // Audio de la llamada (si la gestión vino de VICIdial)
+    const audios = await audiosPorGestiones(historialRecords.map((r) => r.id));
+    historialRecords.forEach((r) => {
+      const a = audios[r.id];
+      r.audio_estado = a ? a.estado : null;
+      r.audio_url = a ? a.location : null;
+      r.audio_tipo = a ? a.tipo_llamada : null;
+      r.audio_seg_conversacion = a ? a.seg_conversacion : null;
     });
 
     // Filtrar promesas
@@ -966,6 +981,7 @@ const saveGestion = async (req, res) => {
     derivacion_canal_av,
     tipoCliente,
     autorizaCliente = 0,
+    vicidial = null,
   } = req.body;
 
   console.log("Guardando gestion:", JSON.stringify(req.body, null, 2));
@@ -1129,6 +1145,18 @@ const saveGestion = async (req, res) => {
       console.log("===========================================");
       console.log("Gestion insertada: ", gestion);
 
+      // Enlace con la grabación de VICIdial (tabla aparte, no toca gestion_tmk).
+      // No se espera: si falla, la gestión ya quedó grabada.
+      if (vicidial && vicidial.lead_id) {
+        registrarLlamadaGestion({
+          idGestion: gestion,
+          identificador,
+          idCartera: idcartera,
+          idPersonal: id_user,
+          vicidial,
+        });
+      }
+
       // Si ID_CARTERA es 75 y addAV es 1, insertar en gestion_venta
       if (idcartera == 75 && addAV == 1) {
         const fechaAgendamiento = fecha_av
@@ -1242,6 +1270,22 @@ const saveGestion = async (req, res) => {
 
     console.error(error);
     res.status(500).json({ error: "Error interno del servidor" });
+  }
+};
+
+// Audio de la llamada de una gestión (lo completa en el momento si sigue pendiente)
+const getAudioGestion = async (req, res) => {
+  try {
+    const audio = await obtenerAudioGestion(parseInt(req.params.idGestion, 10));
+    if (!audio)
+      return res
+        .status(404)
+        .json({ error: "La gestión no tiene llamada de VICIdial enlazada" });
+    return res.status(200).json(audio);
+  } catch (error) {
+    return res
+      .status(500)
+      .json({ error: "Error en getAudioGestion", detalle: error.message });
   }
 };
 
@@ -1455,6 +1499,7 @@ const addTelefono = async (req, res) => {
 };
 
 module.exports = {
+  getAudioGestion,
   getGuiTable,
   getGestionByIdentificador,
   getHistorialRecords,

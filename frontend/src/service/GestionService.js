@@ -106,6 +106,10 @@ export class GestionService {
         return api.post("gestion/direccion", data).then((res) => res.data);
     }
 
+    getAudioGestion(idGestion) {
+        return api.get("gestion/audio/" + idGestion).then((res) => res.data);
+    }
+
     addGestion(data) {
         return api.post("gestion/save", data).then((res) => res.data);
     }

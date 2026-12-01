@@ -25,6 +25,9 @@ const { injectNotifier } = require("./Utils/Notify");
     console.log(`API escuchando en :${PORT}`);
   });
 
+  // Enlace periódico gestión <-> audio de VICIdial
+  require("./Services/audioGestion.service").iniciarProcesoAudios();
+
   const { io, notifyPreviousSession } = initSocket(server);
 
   injectNotifier(notifyPreviousSession);

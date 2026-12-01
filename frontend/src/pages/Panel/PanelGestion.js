@@ -74,6 +74,8 @@ export const PanelGestion = (props) => {
 
     const [dataHistorial, setDataHistorial] = useState([]);
     const [dataHistorialFilter, setDataHistorialFilter] = useState([]);
+    const [audioGestion, setAudioGestion] = useState(null);
+    const [buscandoAudio, setBuscandoAudio] = useState(null);
     const [dataPromesa, setDataPromesa] = useState([]);
     const [dataAgendamientos, setDataAgendamientos] = useState([]);
 
@@ -340,6 +342,41 @@ export const PanelGestion = (props) => {
                 <span>{rowData.OBSERVACION}</span>
             </React.Fragment>
         );
+    };
+
+    // ===================== AUDIO DE LA LLAMADA (VICIdial) =====================
+    const actualizarAudioHistorial = (idGestion, audio) => {
+        const cambio = (lista) =>
+            lista.map((r) => (r.id === idGestion ? { ...r, audio_estado: audio.estado, audio_url: audio.location, audio_tipo: audio.tipo_llamada, audio_seg_conversacion: audio.seg_conversacion } : r));
+        setDataHistorial((prev) => cambio(prev || []));
+        setDataHistorialFilter((prev) => cambio(prev || []));
+    };
+
+    const buscarAudio = (rowData) => {
+        setBuscandoAudio(rowData.id);
+        new GestionService()
+            .getAudioGestion(rowData.id)
+            .then((audio) => {
+                actualizarAudioHistorial(rowData.id, audio);
+                if (audio.location) {
+                    setAudioGestion({ ...rowData, audio_url: audio.location, audio_tipo: audio.tipo_llamada, audio_seg_conversacion: audio.seg_conversacion });
+                } else {
+                    toast.current.show({ severity: "info", summary: "Audio", detail: audio.estado === "SIN_AUDIO" ? "No se encontró la grabación de esta llamada." : "La grabación aún se está preparando. Intenta de nuevo en unos minutos." });
+                }
+            })
+            .catch(() => toast.current.show({ severity: "warn", summary: "Audio", detail: "No se pudo consultar el audio en este momento." }))
+            .finally(() => setBuscandoAudio(null));
+    };
+
+    const audioBodyTemplate = (rowData) => {
+        if (!rowData.audio_estado) return null;
+        if (rowData.audio_url) {
+            return <Button icon="pi pi-play" className="p-button-rounded p-button-success p-button-text p-button-sm" tooltip="Escuchar la llamada" onClick={() => setAudioGestion(rowData)} />;
+        }
+        if (rowData.audio_estado === "SIN_AUDIO") {
+            return <i className="pi pi-ban" title="No se encontró la grabación" style={{ color: "#999" }} />;
+        }
+        return <Button icon={buscandoAudio === rowData.id ? "pi pi-spin pi-spinner" : "pi pi-clock"} className="p-button-rounded p-button-warning p-button-text p-button-sm" tooltip="Audio en preparación: clic para buscarlo" disabled={buscandoAudio === rowData.id} onClick={() => buscarAudio(rowData)} />;
     };
 
     const stateBodyTemplatePhone = (rowData) => {
@@ -1127,6 +1164,7 @@ export const PanelGestion = (props) => {
                                                         className="p-datatable-sm p-datatable-gridlines"
                                                     >
                                                         <Column field="fecha_tmk" header="FECHA" headerStyle={{ width: "130px" }}></Column>
+                                                        <Column body={audioBodyTemplate} header="AUDIO" headerStyle={{ width: "60px", textAlign: "center" }} bodyStyle={{ textAlign: "center" }}></Column>
                                                         <Column field="ACCION" header="ACCION" headerStyle={{ width: "200px" }}></Column>
                                                         <Column field="EFECTO" header="EFECTO" headerStyle={{ width: "200px" }}></Column>
                                                         {panelContext.selectedCarteraId && panelContext.selectedCarteraId === 75 && <Column field="NombreTienda" header="TIENDA" headerStyle={{ width: "200px" }}></Column>}
@@ -1407,6 +1445,25 @@ export const PanelGestion = (props) => {
                             </div>
                         </div>
                         <Divider />
+
+                        <Dialog visible={!!audioGestion} style={{ width: "480px" }} header="Audio de la llamada" modal onHide={() => setAudioGestion(null)}>
+                            {audioGestion && (
+                                <div>
+                                    <p style={{ margin: "0 0 0.5rem" }}>
+                                        <b>Fecha:</b> {audioGestion.fecha_tmk} &nbsp; <b>Teléfono:</b> {audioGestion.NUMERO}
+                                    </p>
+                                    <p style={{ margin: "0 0 0.75rem" }}>
+                                        <b>Tipo:</b> {audioGestion.audio_tipo || "-"} &nbsp; <b>Conversación:</b> {audioGestion.audio_seg_conversacion != null ? audioGestion.audio_seg_conversacion + " seg" : "-"}
+                                    </p>
+                                    <audio key={audioGestion.audio_url} src={audioGestion.audio_url} controls autoPlay preload="auto" style={{ width: "100%" }} />
+                                    <div style={{ textAlign: "right", marginTop: "0.5rem" }}>
+                                        <a href={audioGestion.audio_url} target="_blank" rel="noopener noreferrer" download>
+                                            Descargar MP3
+                                        </a>
+                                    </div>
+                                </div>
+                            )}
+                        </Dialog>
 
                         <Dialog
                             autoZIndex="false"

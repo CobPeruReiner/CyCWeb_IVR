@@ -17,6 +17,7 @@ const {
   addTelefono,
   getEstadosAnimo,
   getEstadosAutorizacion,
+  getAudioGestion,
 } = require("../Controllers/gestion.controller");
 
 const gestionRoutes = express.Router();
@@ -24,6 +25,9 @@ const gestionRoutes = express.Router();
 gestionRoutes.get("/gui/:idTable", getGuiTable);
 
 gestionRoutes.get("/historial/:idTabla/:identificador", getHistorialRecords);
+
+// Audio de VICIdial de una gestión
+gestionRoutes.get("/audio/:idGestion", getAudioGestion);
 
 // gestionRoutes.get("/telefonos/:documento", getTelefonosContact);
 
