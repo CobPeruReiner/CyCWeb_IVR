@@ -34,6 +34,14 @@ const limpiar = (v, max) => {
   return s.substring(0, max);
 };
 
+// VICIdial primero deja la grabación como .wav temporal en /RECORDINGS/ y, al convertirla,
+// la mueve a /RECORDINGS/MP3/...mp3 y actualiza "location". Solo el MP3 es definitivo.
+const esAudioFinal = (location) => Boolean(location) && /.mp3$/i.test(String(location).split("?")[0]);
+
+// Una fila ENLAZADO con un .wav temporal vuelve a revisarse
+const necesitaRevision = (fila) =>
+  fila && (fila.estado === "PENDIENTE" || (fila.estado === "ENLAZADO" && !esAudioFinal(fila.location)));
+
 const tipoLlamada = (callerCode) => {
   if (!callerCode) return null;
   if (callerCode.startsWith("M")) return "MANUAL";
@@ -132,7 +140,7 @@ const datosDesdeGrabacion = (g) => {
 
 /** Intenta completar una fila PENDIENTE. Devuelve la fila actualizada. */
 const resolverFila = async (fila) => {
-  if (!dbAmarillo || !fila || fila.estado !== "PENDIENTE") return fila;
+  if (!dbAmarillo || !necesitaRevision(fila)) return fila;
 
   const vencida = moment.tz(fila.fecha_registro, "YYYY-MM-DD HH:mm:ss", TZ).add(HORAS_LIMITE, "hours").isBefore(moment());
 
@@ -141,7 +149,7 @@ const resolverFila = async (fila) => {
   if (!datos.caller_code && fila.caller_code) datos.caller_code = fila.caller_code;
   if (!datos.uniqueid && fila.uniqueid) datos.uniqueid = fila.uniqueid;
   if (!datos.tipo_llamada) datos.tipo_llamada = tipoLlamada(datos.caller_code || fila.caller_code);
-  const listo = Boolean(datos.location);
+  const listo = esAudioFinal(datos.location);
 
   let estado = "PENDIENTE";
   if (listo) estado = "ENLAZADO";
@@ -168,19 +176,59 @@ const COLUMNAS = `
 `;
 
 /**
- * Se llama justo después del INSERT a gestion_tmk.
- * `vicidial` = { lead_id, phone_number, user, server_ip, epoch } que llegó en la URL.
+ * ¿La gestión es del mismo cliente que abrió VICIdial?
+ * Compara el DNI que llegó en la ficha (vendor_lead_code) con el documento o el
+ * identificador del cliente gestionado. Si no hay DNI para comparar, se acepta.
  */
-const registrarLlamadaGestion = async ({ idGestion, identificador, idCartera, idPersonal, vicidial }) => {
+const esClienteDeLaLlamada = async ({ idTable, identificador, dni }) => {
+  const documento = limpiar(dni, 50);
+  if (!documento || !aEntero(idTable) || !identificador) return true;
+  try {
+    const [tabla] = await db.query("SELECT nombre FROM tabla_log WHERE id = ?", {
+      replacements: [aEntero(idTable)],
+      type: QueryTypes.SELECT,
+    });
+    if (!tabla || !/^[A-Za-z0-9_]+$/.test(tabla.nombre)) return true;
+
+    const [fila] = await db.query(
+      `SELECT COUNT(*) AS n FROM ${tabla.nombre}
+        WHERE identificador = :ident
+          AND (documento = :dni OR identificador = :dni
+               OR TRIM(LEADING '0' FROM documento) = TRIM(LEADING '0' FROM :dni))`,
+      { replacements: { ident: identificador, dni: documento }, type: QueryTypes.SELECT },
+    );
+    return Number(fila.n) > 0;
+  } catch (error) {
+    // Si no se puede comprobar, no se bloquea el enlace
+    console.error("[audio] No se pudo comparar el DNI:", error.message);
+    return true;
+  }
+};
+
+/**
+ * Se llama justo después del INSERT a gestion_tmk.
+ * `vicidial` = { lead_id, vendor_lead_code, phone_number, user, server_ip, epoch, call_id, uniqueid } de la URL.
+ * Si la gestión es de otro cliente (el gestor buscó a otro en la misma ficha), se anota
+ * como NO_COINCIDE y no se le une audio (queda para auditoría).
+ */
+const registrarLlamadaGestion = async ({ idGestion, idTable, identificador, idCartera, idPersonal, vicidial }) => {
   try {
     const leadId = aEntero(vicidial && vicidial.lead_id);
     if (!aEntero(idGestion) || !leadId) return null;
+
+    const coincide = await esClienteDeLaLlamada({ idTable, identificador, dni: vicidial.vendor_lead_code });
+    const estadoInicial = coincide ? "PENDIENTE" : "NO_COINCIDE";
+    if (!coincide) {
+      console.warn(
+        `[audio] Gestión ${idGestion}: el cliente ${identificador} no es el de la llamada (DNI ${vicidial.vendor_lead_code}); no se une audio.`,
+      );
+    }
 
     const [id] = await db.query(
       `INSERT INTO ${TABLA}
         (id_gestion, identificador, id_cartera, idpersonal, lead_id, phone_number, vicidial_user,
          server_ip, url_epoch, caller_code, uniqueid, tipo_llamada, estado, intentos, fecha_registro)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', 0, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '${estadoInicial}', 0, ?)`,
       {
         replacements: [
           aEntero(idGestion),
@@ -202,7 +250,9 @@ const registrarLlamadaGestion = async ({ idGestion, identificador, idCartera, id
     );
 
     // Primer intento en segundo plano: no hace esperar al asesor.
-    obtenerAudioGestion(aEntero(idGestion)).catch((e) => console.error("[audio] primer intento:", e.message));
+    if (coincide) {
+      obtenerAudioGestion(aEntero(idGestion)).catch((e) => console.error("[audio] primer intento:", e.message));
+    }
     return id;
   } catch (error) {
     console.error("[audio] No se pudo registrar la llamada de la gestión", idGestion, error.message);
@@ -217,7 +267,7 @@ const obtenerAudioGestion = async (idGestion) => {
     type: QueryTypes.SELECT,
   });
   if (!fila) return null;
-  return fila.estado === "PENDIENTE" ? resolverFila(fila) : fila;
+  return necesitaRevision(fila) ? resolverFila(fila) : fila;
 };
 
 /** Audios de varias gestiones (para el historial). Si la tabla no existe devuelve {}. */
@@ -244,7 +294,9 @@ const procesarPendientes = async () => {
   corriendo = true;
   try {
     const pendientes = await db.query(
-      `SELECT ${COLUMNAS} FROM ${TABLA} WHERE estado = 'PENDIENTE' ORDER BY fecha_registro LIMIT ${LOTE_JOB}`,
+      `SELECT ${COLUMNAS} FROM ${TABLA}
+        WHERE estado = 'PENDIENTE' OR (estado = 'ENLAZADO' AND (location IS NULL OR location NOT LIKE '%.mp3'))
+        ORDER BY fecha_registro LIMIT ${LOTE_JOB}`,
       { type: QueryTypes.SELECT },
     );
     let enlazados = 0;
@@ -274,13 +326,155 @@ const iniciarProcesoAudios = () => {
   console.log(`[audio] Proceso de enlace de audios cada ${MINUTOS_JOB} min.`);
 };
 
+// ======================= AUDITORÍA: llamadas con grabación sin gestión =======================
+
+/**
+ * Grabaciones de VICIdial de un día que no tienen gestión enlazada en el CyC Web.
+ * Se cruzan por recording_id, caller_code o uniqueid. Las gestiones NO_COINCIDE
+ * (gestión de otro cliente en la ficha de la llamada) se informan aparte.
+ * El día se filtra por el nombre del archivo (empieza con AAAAMMDD-), que tiene índice.
+ */
+const llamadasSinGestion = async ({ fecha, usuario, campana, minSeg }) => {
+  if (!dbAmarillo) throw new Error("Sin conexión a VICIdial");
+  const dia = moment.tz(fecha, "YYYY-MM-DD", TZ);
+  if (!dia.isValid()) throw new Error("Fecha inválida");
+
+  const filtros = [];
+  const rep = { prefijo: `${dia.format("YYYYMMDD")}-%` };
+  if (usuario) {
+    filtros.push("AND r.user = :usuario");
+    rep.usuario = String(usuario).trim();
+  }
+  if (campana) {
+    filtros.push("AND r.filename LIKE :campana");
+    rep.campana = `%\\_${String(campana).trim()}\\_%`;
+  }
+
+  const grabaciones = await dbAmarillo.query(
+    `
+    SELECT
+      r.recording_id, r.lead_id, r.user, u.full_name AS nombre_usuario, r.vicidial_id,
+      DATE_FORMAT(r.start_time, '%Y-%m-%d %H:%i:%s') AS inicio,
+      r.length_in_sec AS segundos, r.filename,
+      l.vendor_lead_code AS dni, l.phone_number AS telefono, l.list_id
+    FROM recording_log r
+    LEFT JOIN vicidial_list l ON l.lead_id = r.lead_id
+    LEFT JOIN vicidial_users u ON u.user = r.user
+    WHERE r.filename LIKE :prefijo
+      ${filtros.join(" ")}
+    ORDER BY r.start_time
+    LIMIT 20000
+    `,
+    { replacements: rep, type: QueryTypes.SELECT },
+  );
+
+  // Gestiones enlazadas desde ese día (pueden grabarse horas después de la llamada)
+  const enlaces = await db.query(
+    `SELECT id_gestion, recording_id, caller_code, uniqueid, estado, identificador
+       FROM ${TABLA}
+      WHERE fecha_registro >= :desde AND fecha_registro < :hasta`,
+    {
+      replacements: {
+        desde: dia.format("YYYY-MM-DD 00:00:00"),
+        hasta: dia.clone().add(2, "days").format("YYYY-MM-DD 00:00:00"),
+      },
+      type: QueryTypes.SELECT,
+    },
+  );
+
+  const porClave = new Map();
+  enlaces.forEach((e) => {
+    [e.recording_id && `r${e.recording_id}`, e.caller_code && `c${e.caller_code}`, e.uniqueid && `c${e.uniqueid}`]
+      .filter(Boolean)
+      .forEach((k) => porClave.set(k, [...(porClave.get(k) || []), e]));
+  });
+
+  // Para encontrar gestiones NO_COINCIDE (sin recording_id) también se necesita el caller_code
+  // de las llamadas cuyo vicidial_id es un uniqueid (predictivas y algunas manuales).
+  const uniqueids = grabaciones.filter((g) => g.vicidial_id && !/^[MV]/.test(g.vicidial_id)).map((g) => g.vicidial_id);
+  const callerPorUid = new Map();
+  for (let i = 0; i < uniqueids.length; i += 1000) {
+    const lote = uniqueids.slice(i, i + 1000);
+    const filas = await dbAmarillo.query("SELECT uniqueid, caller_code FROM call_log WHERE uniqueid IN (:lote)", {
+      replacements: { lote },
+      type: QueryTypes.SELECT,
+    });
+    filas.forEach((f) => callerPorUid.set(f.uniqueid, f.caller_code));
+  }
+
+  const minimo = aEntero(minSeg) || 0;
+  const resumen = {};
+  const detalle = [];
+
+  grabaciones.forEach((g) => {
+    const claves = [`r${g.recording_id}`, g.vicidial_id && `c${g.vicidial_id}`, callerPorUid.get(g.vicidial_id) && `c${callerPorUid.get(g.vicidial_id)}`].filter(Boolean);
+    const gestiones = claves.flatMap((k) => porClave.get(k) || []);
+    const validas = gestiones.filter((e) => e.estado !== "NO_COINCIDE");
+
+    const r = (resumen[g.user] = resumen[g.user] || {
+      usuario: g.user,
+      nombre_usuario: g.nombre_usuario,
+      llamadas: 0,
+      con_gestion: 0,
+      sin_gestion: 0,
+      otro_cliente: 0,
+    });
+    r.llamadas++;
+    if (validas.length) {
+      r.con_gestion++;
+      return;
+    }
+    if (g.segundos != null && Number(g.segundos) < minimo) return;
+
+    const situacion = gestiones.length ? "GESTION_OTRO_CLIENTE" : "SIN_GESTION";
+    if (gestiones.length) r.otro_cliente++;
+    else r.sin_gestion++;
+
+    const partes = (g.filename || "").split("_");
+    detalle.push({
+      recording_id: g.recording_id,
+      inicio: g.inicio,
+      usuario: g.user,
+      nombre_usuario: g.nombre_usuario,
+      dni: g.dni,
+      telefono: g.telefono,
+      campana: partes.length >= 3 ? partes[2] : null,
+      segundos: g.segundos,
+      lead_id: g.lead_id,
+      situacion,
+      gestiones_otro_cliente: gestiones.map((e) => `${e.id_gestion} (${e.identificador})`).join(", ") || null,
+    });
+  });
+
+  return {
+    fecha: dia.format("YYYY-MM-DD"),
+    total_grabaciones: grabaciones.length,
+    limite_alcanzado: grabaciones.length >= 20000,
+    resumen: Object.values(resumen).sort((a, b) => b.sin_gestion + b.otro_cliente - (a.sin_gestion + a.otro_cliente)),
+    detalle,
+  };
+};
+
+/** Ubicación (URL del MP3) de una grabación de VICIdial por su recording_id. */
+const ubicacionGrabacion = async (recordingId) => {
+  if (!dbAmarillo || !aEntero(recordingId)) return null;
+  const [g] = await dbAmarillo.query("SELECT recording_id, filename, location FROM recording_log WHERE recording_id = ?", {
+    replacements: [aEntero(recordingId)],
+    type: QueryTypes.SELECT,
+  });
+  return g || null;
+};
+
 module.exports = {
+  llamadasSinGestion,
+  ubicacionGrabacion,
   registrarLlamadaGestion,
   obtenerAudioGestion,
   audiosPorGestiones,
   procesarPendientes,
   iniciarProcesoAudios,
   // expuestas para pruebas
+  esClienteDeLaLlamada,
   buscarGrabacion,
   datosDesdeGrabacion,
 };

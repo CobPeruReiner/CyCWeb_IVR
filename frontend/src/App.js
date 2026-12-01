@@ -17,6 +17,7 @@ import "./layout/layout.scss";
 import "./App.scss";
 
 import { PanelGestion } from "./pages/Panel/PanelGestion";
+import { AuditoriaLlamadas } from "./pages/Auditoria/AuditoriaLlamadas";
 
 import { Button } from "primereact/button";
 
@@ -103,7 +104,13 @@ const App = () => {
                 },
             }));
 
-            setMenu([{ label: "GESTIÓN", items: menu }]);
+            setMenu([
+                { label: "GESTIÓN", items: menu },
+                {
+                    label: "AUDITORÍA",
+                    items: [{ label: "Llamadas sin gestión", command: () => history.push("/admin/auditoria/llamadas-sin-gestion") }],
+                },
+            ]);
         } catch (err) {
             console.error("Error al cargar sesión o menú:", err);
             history.replace("/");
@@ -235,6 +242,7 @@ const App = () => {
                         <Switch>
                             <Route path="/admin/gestion/:entityId?" exact component={PanelGestion} />
                             <Route path="/admin/vcdial/:paramIdentity?/:paramTelefono?" exact component={PanelGestion} />
+                            <Route path="/admin/auditoria/llamadas-sin-gestion" exact component={AuditoriaLlamadas} />
                         </Switch>
 
                         {/*   

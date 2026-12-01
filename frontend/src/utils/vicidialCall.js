@@ -44,6 +44,8 @@ export const getVicidialCall = () => {
 
     return {
         lead_id: leadId,
+        // DNI del cliente de la llamada: se usa para comprobar que la gestión es de ese cliente
+        vendor_lead_code: primero(params, "vendor_id") || (params.has("lead_id") ? pathId : null),
         phone_number: primero(params, "phone_number", "phone") || valido(match[2]),
         server_ip: primero(params, "server_ip", "ip"),
         epoch: primero(params, "epoch"),

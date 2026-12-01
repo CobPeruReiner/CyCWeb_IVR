@@ -373,6 +373,9 @@ export const PanelGestion = (props) => {
         if (rowData.audio_url) {
             return <Button icon="pi pi-play" className="p-button-rounded p-button-success p-button-text p-button-sm" tooltip="Escuchar la llamada" onClick={() => setAudioGestion(rowData)} />;
         }
+        if (rowData.audio_estado === "NO_COINCIDE") {
+            return <i className="pi pi-info-circle" title="Esta gestión no es del cliente de la llamada: no se le unió audio" style={{ color: "#999" }} />;
+        }
         if (rowData.audio_estado === "SIN_AUDIO") {
             return <i className="pi pi-ban" title="No se encontró la grabación" style={{ color: "#999" }} />;
         }

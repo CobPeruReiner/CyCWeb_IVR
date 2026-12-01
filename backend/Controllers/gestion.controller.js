@@ -8,6 +8,8 @@ const {
   registrarLlamadaGestion,
   obtenerAudioGestion,
   audiosPorGestiones,
+  llamadasSinGestion,
+  ubicacionGrabacion,
 } = require("../Services/audioGestion.service");
 
 dotenv.config({ path: "./.env" });
@@ -251,7 +253,7 @@ const getHistorialRecords = async (req, res) => {
     historialRecords.forEach((r) => {
       const a = audios[r.id];
       r.audio_estado = a ? a.estado : null;
-      r.audio_url = a ? a.location : null;
+      r.audio_url = a && a.estado === "ENLAZADO" ? a.location : null;
       r.audio_tipo = a ? a.tipo_llamada : null;
       r.audio_seg_conversacion = a ? a.seg_conversacion : null;
     });
@@ -1150,6 +1152,7 @@ const saveGestion = async (req, res) => {
       if (vicidial && vicidial.lead_id) {
         registrarLlamadaGestion({
           idGestion: gestion,
+          idTable: id_table,
           identificador,
           idCartera: idcartera,
           idPersonal: id_user,
@@ -1291,14 +1294,9 @@ const getAudioGestion = async (req, res) => {
 
 // Reproduce el MP3 de VICIdial a través del CyC Web
 // (el Apache de VICIdial rechaza con 403 las descargas directas desde el navegador).
-const getAudioGestionMp3 = async (req, res) => {
-  try {
-    const audio = await obtenerAudioGestion(parseInt(req.params.idGestion, 10));
-    if (!audio || !audio.location)
-      return res.status(404).json({ error: "El audio aún no está disponible" });
-
+const enviarMp3 = async (req, res, location, nombre) => {
     // Solo se reenvían grabaciones del servidor de VICIdial configurado
-    const url = new URL(audio.location);
+    const url = new URL(location);
     const hostPermitido = process.env.DB_HOST_AMARILLO;
     if (url.hostname !== hostPermitido || !url.pathname.startsWith("/RECORDINGS/"))
       return res.status(400).json({ error: "Ubicación de audio no permitida" });
@@ -1316,12 +1314,11 @@ const getAudioGestionMp3 = async (req, res) => {
 
     res.status(origen.status);
     // VICIdial marca los MP3 como "application/forcedownload"; se envían como audio para poder reproducirlos
-    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Type", /.wav$/i.test(url.pathname) ? "audio/wav" : "audio/mpeg");
     ["content-length", "content-range", "accept-ranges", "last-modified"].forEach((h) => {
       const v = origen.headers.get(h);
       if (v) res.setHeader(h, v);
     });
-    const nombre = (audio.filename || "audio_" + audio.id_gestion) + ".mp3";
     res.setHeader(
       "Content-Disposition",
       `${req.query.descargar ? "attachment" : "inline"}; filename="${nombre}"`,
@@ -1329,10 +1326,63 @@ const getAudioGestionMp3 = async (req, res) => {
 
     const { Readable } = require("stream");
     Readable.fromWeb(origen.body).pipe(res);
+};
+
+const getAudioGestionMp3 = async (req, res) => {
+  try {
+    const audio = await obtenerAudioGestion(parseInt(req.params.idGestion, 10));
+    if (!audio || !audio.location)
+      return res.status(404).json({ error: "El audio aún no está disponible" });
+    const nombre = (audio.filename || "audio_" + audio.id_gestion) + ".mp3";
+    return await enviarMp3(req, res, audio.location, nombre);
   } catch (error) {
     console.error("[audio] getAudioGestionMp3:", error.message);
     if (!res.headersSent)
       res.status(500).json({ error: "Error en getAudioGestionMp3", detalle: error.message });
+  }
+};
+
+// ======================= AUDITORÍA DE LLAMADAS =======================
+
+// Solo usuarios con sesión: token de login (header api_token o ?token= para el reproductor)
+const validarSesion = async (req) => {
+  const token = req.headers.api_token || req.query.token;
+  if (!token) return null;
+  const [p] = await db.query("SELECT IDPERSONAL FROM personal WHERE api_token = ? LIMIT 1", {
+    replacements: [String(token)],
+    type: QueryTypes.SELECT,
+  });
+  return p ? p.IDPERSONAL : null;
+};
+
+// Llamadas con grabación en VICIdial que no tienen gestión en el CyC Web
+const getLlamadasSinGestion = async (req, res) => {
+  try {
+    if (!(await validarSesion(req)))
+      return res.status(401).json({ error: "Sesión no válida" });
+    const { fecha, usuario, campana, min_seg } = req.query;
+    if (!fecha) return res.status(400).json({ error: "Falta la fecha (AAAA-MM-DD)" });
+    const data = await llamadasSinGestion({ fecha, usuario, campana, minSeg: min_seg });
+    return res.status(200).json(data);
+  } catch (error) {
+    console.error("[auditoria] getLlamadasSinGestion:", error.message);
+    return res.status(500).json({ error: "Error en getLlamadasSinGestion", detalle: error.message });
+  }
+};
+
+// Audio de una grabación de VICIdial (para escuchar llamadas sin gestión)
+const getGrabacionMp3 = async (req, res) => {
+  try {
+    if (!(await validarSesion(req)))
+      return res.status(401).json({ error: "Sesión no válida" });
+    const g = await ubicacionGrabacion(req.params.recordingId);
+    if (!g || !g.location)
+      return res.status(404).json({ error: "El audio aún no está disponible" });
+    return await enviarMp3(req, res, g.location, (g.filename || "grabacion_" + g.recording_id) + ".mp3");
+  } catch (error) {
+    console.error("[auditoria] getGrabacionMp3:", error.message);
+    if (!res.headersSent)
+      res.status(500).json({ error: "Error en getGrabacionMp3", detalle: error.message });
   }
 };
 
@@ -1548,6 +1598,8 @@ const addTelefono = async (req, res) => {
 module.exports = {
   getAudioGestion,
   getAudioGestionMp3,
+  getLlamadasSinGestion,
+  getGrabacionMp3,
   getGuiTable,
   getGestionByIdentificador,
   getHistorialRecords,

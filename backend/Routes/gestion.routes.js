@@ -19,6 +19,8 @@ const {
   getEstadosAutorizacion,
   getAudioGestion,
   getAudioGestionMp3,
+  getLlamadasSinGestion,
+  getGrabacionMp3,
 } = require("../Controllers/gestion.controller");
 
 const gestionRoutes = express.Router();
@@ -30,6 +32,10 @@ gestionRoutes.get("/historial/:idTabla/:identificador", getHistorialRecords);
 // Audio de VICIdial de una gestión
 gestionRoutes.get("/audio/:idGestion", getAudioGestion);
 gestionRoutes.get("/audio/:idGestion/mp3", getAudioGestionMp3);
+
+// Auditoría: llamadas con grabación sin gestión
+gestionRoutes.get("/auditoria/llamadas-sin-gestion", getLlamadasSinGestion);
+gestionRoutes.get("/auditoria/grabacion/:recordingId/mp3", getGrabacionMp3);
 
 // gestionRoutes.get("/telefonos/:documento", getTelefonosContact);
 
