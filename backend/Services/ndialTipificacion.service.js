@@ -12,13 +12,17 @@
 //
 // Configuración (.env). Sin NDIAL_TIPIFICAR_URL no se envía nada:
 //   NDIAL_TIPIFICAR_URL      https://.../api/cliente_api_cobranzas_peru/tipificar/
-//   NDIAL_API_TLS_INSEGURO   1 para aceptar un certificado no válido (por defecto 0)
 //   NDIAL_API_TIMEOUT_MS     tiempo máximo de espera (por defecto 10000)
+//
+// El certificado de portal.ndial.online:8072 no envía la cadena intermedia y Node lo rechaza
+// ("unable to verify the first certificate"), así que no se verifica, igual que con la API de Autoplan.
 //
 // Si falla, la gestión ya quedó grabada en el CyC Web: solo se registra el error en el log.
 
 const axios = require("axios");
 const https = require("https");
+
+const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 
 const limpiar = (v, max) => {
   if (v === undefined || v === null) return "";
@@ -46,10 +50,8 @@ const enviarTipificacionNdial = async ({ idGestion, user, idEfecto, fechaAgenda,
   const config = {
     headers: { "Content-Type": "application/json" },
     timeout: parseInt(process.env.NDIAL_API_TIMEOUT_MS || "10000", 10),
+    httpsAgent,
   };
-  if (process.env.NDIAL_API_TLS_INSEGURO === "1") {
-    config.httpsAgent = new https.Agent({ rejectUnauthorized: false });
-  }
 
   try {
     const response = await axios.post(url, data, config);
