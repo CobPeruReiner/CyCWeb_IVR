@@ -17,7 +17,7 @@ export function connectSocket(token) {
     //     autoConnect: true,
     // });
 
-    const API_URL = process.env.REACT_APP_ROUTE_API || "http://192.168.1.24:3005";
+    const API_URL = process.env.REACT_APP_ROUTE_API || "http://192.168.1.26:3005";
 
     socket = io(API_URL, {
         path: "/api/socket.io",

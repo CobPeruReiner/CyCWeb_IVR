@@ -11,6 +11,7 @@ const {
   llamadasSinGestion,
   ubicacionGrabacion,
 } = require("../Services/audioGestion.service");
+const { enviarTipificacionNdial } = require("../Services/ndialTipificacion.service");
 
 dotenv.config({ path: "./.env" });
 
@@ -1157,6 +1158,18 @@ const saveGestion = async (req, res) => {
           idCartera: idcartera,
           idPersonal: id_user,
           vicidial,
+        });
+      }
+
+      // Tipificación en ndial: solo si la ficha se abrió desde ndial (trae el usuario del agente).
+      // No se espera: si falla, la gestión ya quedó grabada.
+      if (vicidial && vicidial.ndial_user) {
+        enviarTipificacionNdial({
+          idGestion: gestion,
+          user: vicidial.ndial_user,
+          idEfecto: idefecto,
+          fechaAgenda: fechaCompleta,
+          observacion,
         });
       }
 

@@ -1,7 +1,3 @@
--- Enlace entre cada gestión del CyC Web (gestion_tmk) y la grabación de la llamada en VICIdial.
--- gestion_tmk NO se modifica: esta tabla guarda la relación aparte.
--- Ejecutar en SISTEMAGEST (192.168.1.36, versión de prueba del CyC Web IVR).
-
 CREATE TABLE IF NOT EXISTS `gestion_llamada_audio` (
   `id`               INT(11)          NOT NULL AUTO_INCREMENT,
   `id_gestion`       INT(11)          NOT NULL COMMENT 'gestion_tmk.id',

@@ -241,7 +241,7 @@ const App = () => {
                     <div className="layout-main">
                         <Switch>
                             <Route path="/admin/gestion/:entityId?" exact component={PanelGestion} />
-                            <Route path="/admin/vcdial/:paramIdentity?/:paramTelefono?" exact component={PanelGestion} />
+                            <Route path="/admin/vcdial/:paramIdentity?/:paramTelefono?/:paramUser?" exact component={PanelGestion} />
                             <Route path="/admin/auditoria/llamadas-sin-gestion" exact component={AuditoriaLlamadas} />
                         </Switch>
 

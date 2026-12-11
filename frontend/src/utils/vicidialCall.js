@@ -1,6 +1,8 @@
 // Datos de la llamada de VICIdial que llegan en el "Formulario Web".
 // Formato de producción (Efectiva):
 //   #/admin/vcdial/<vendor_lead_code = DNI>/<phone_number>?lead_id=..&epoch=..&call_id=..&uniqueid=..&server_ip=..&user=..
+// Formato ndial (Cobranzas Perú): el usuario del agente va como 3er segmento:
+//   #/admin/vcdial/<DNI>/<phone_number>/<user>
 // VICIdial agrega al final todas sus variables; algunas se repiten (p. ej. user= vacío al final),
 // por eso se toma el primer valor válido de cada una.
 // Se leen de la dirección actual al grabar la gestión, para enlazarla con su audio.
@@ -31,25 +33,31 @@ const primero = (params, ...nombres) => {
 
 export const getVicidialCall = () => {
     const hash = window.location.hash || "";
-    const match = hash.match(/^#\/admin\/vcdial\/([^/?]*)(?:\/([^/?]*))?\/?(\?.*)?$/);
+    const match = hash.match(/^#\/admin\/vcdial\/([^/?]*)(?:\/([^/?]*))?(?:\/([^/?]*))?\/?(\?.*)?$/);
     if (!match) return null;
 
-    const params = new URLSearchParams(match[3] || "");
+    const params = new URLSearchParams(match[4] || "");
     const pathId = valido(match[1]);
+    // Usuario del agente en ndial: 3er segmento de la ruta (#/admin/vcdial/<DNI>/<telefono>/<user>) o ?user=
+    const user = valido(match[3]) || primero(params, "user", "closer");
 
     // lead_id viene en la URL; si no, se acepta el formato anterior (lead_id en la ruta)
     let leadId = primero(params, "lead_id");
-    if (!leadId && pathId && /^\d+$/.test(pathId) && !params.has("vendor_id")) leadId = pathId;
-    if (!leadId || !/^\d+$/.test(leadId)) return null;
+    if (!leadId && pathId && /^\d+$/.test(pathId) && !params.has("vendor_id") && !user) leadId = pathId;
+    if (leadId && !/^\d+$/.test(leadId)) leadId = null;
+    // Sin lead_id no hay audio que enlazar, pero el usuario sí sirve para la tipificación en ndial
+    if (!leadId && !user) return null;
 
     return {
         lead_id: leadId,
         // DNI del cliente de la llamada: se usa para comprobar que la gestión es de ese cliente
-        vendor_lead_code: primero(params, "vendor_id") || (params.has("lead_id") ? pathId : null),
+        vendor_lead_code: primero(params, "vendor_id") || (params.has("lead_id") || match[3] ? pathId : null),
         phone_number: primero(params, "phone_number", "phone") || valido(match[2]),
         server_ip: primero(params, "server_ip", "ip"),
         epoch: primero(params, "epoch"),
-        user: primero(params, "user", "closer"),
+        user,
+        // Solo el formato de ndial trae el usuario en la ruta: con esto se decide enviar la tipificación a ndial
+        ndial_user: valido(match[3]),
         call_id: primero(params, "call_id"),
         uniqueid: primero(params, "uniqueid"),
     };
