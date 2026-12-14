@@ -18,7 +18,7 @@ import { Divider } from "primereact/divider";
 import { Card } from "primereact/card";
 import PanelContext from "../context/Panel/PanelContext";
 import { DialogFormAgenVentas } from "./DialogFormAgenVentas";
-import { getVicidialCall } from "../utils/vicidialCall";
+import { getVicidialCall, cerrarFichaNdial } from "../utils/vicidialCall";
 
 // ================================================================================================================================
 import { Toast } from "primereact/toast";
@@ -188,29 +188,32 @@ export const DialogFormGestion = (props) => {
         // =========================== REQUERIMIENTO MARCHENA ===========================
 
         let gestionService = new GestionService();
-        formGestion.identificador = props.customer.identificador;
+        // Se arma una copia: el formulario no se modifica, así se puede volver a guardar
+        // (p. ej. si ndial no liberó al agente porque seguía hablando) sin perder lo digitado.
+        const datos = { ...formGestion };
+        datos.identificador = props.customer.identificador;
 
-        formGestion.idcartera = props.selectedCarteraId;
-        formGestion.id_table = props.selectedEntityId;
+        datos.idcartera = props.selectedCarteraId;
+        datos.id_table = props.selectedEntityId;
 
-        formGestion.id_user = props.userid;
-        formGestion.isPromise = isPromise;
-        if (formGestion.fecha_programacion) {
-            formGestion.fecha_programacion = moment(new Date(formGestion.fecha_programacion)).format("DD-MM-yy");
+        datos.id_user = props.userid;
+        datos.isPromise = isPromise;
+        if (datos.fecha_programacion) {
+            datos.fecha_programacion = moment(new Date(datos.fecha_programacion)).format("DD-MM-yy");
         }
 
-        if (formGestion.hora_programacion) {
-            formGestion.hora_programacion = moment(new Date(formGestion.hora_programacion)).format("HH:mm");
+        if (datos.hora_programacion) {
+            datos.hora_programacion = moment(new Date(datos.hora_programacion)).format("HH:mm");
         }
         if (!props.showInfoCampo) {
-            formGestion.idtelefono = props.selectedPhone.IDTELEFONO;
+            datos.idtelefono = props.selectedPhone.IDTELEFONO;
         }
 
         // ================================================================================================================================
-        if (props.selectedCarteraId === 75 && [13539, 13519].includes(formGestion.idefecto)) {
+        if (props.selectedCarteraId === 75 && [13539, 13519].includes(datos.idefecto)) {
             console.log("Cartera 75 y efecto 13539 o 13519");
 
-            if (!formGestion.fecha_av) {
+            if (!datos.fecha_av) {
                 toast.current.show({ severity: "warn", summary: "Información", detail: "Debe ingresar una Fecha de Agendamiento para este efecto." });
                 return;
             }
@@ -218,20 +221,18 @@ export const DialogFormGestion = (props) => {
         // ================================================================================================================================
 
         // set AV
-        if (props.selectedCarteraId === 75 && arrayEfectosAV.includes(formGestion.idefecto)) {
-            formGestion.addAV = 1;
-        } else formGestion.addAV = 0;
+        if (props.selectedCarteraId === 75 && arrayEfectosAV.includes(datos.idefecto)) {
+            datos.addAV = 1;
+        } else datos.addAV = 0;
 
-        // Llamada de VICIdial (si la ficha se abrió desde el Formulario Web) para enlazar el audio
-        formGestion.vicidial = getVicidialCall();
+        // Llamada de VICIdial / ndial (si la ficha se abrió desde el Formulario Web) para enlazar el audio
+        // y, si viene de ndial, liberar al agente
+        datos.vicidial = getVicidialCall();
 
         setShowLoading(true);
+        setIsDisabled(true);
 
-        gestionService.addGestion(formGestion).then((data) => {
-            if (data.status && data.status == 0) {
-                alert(data.body);
-            }
-
+        const terminarGuardado = () => {
             clearInterval(contadorAccionRef.current);
             contadorAccionRef.current = null;
 
@@ -242,8 +243,45 @@ export const DialogFormGestion = (props) => {
             props.handleRefeshHistorial();
 
             hidePhone();
-        });
-        setIsDisabled(true);
+        };
+
+        gestionService
+            .addGestion(datos)
+            .then((data) => {
+                if (data.status && data.status == 0) {
+                    alert(data.body);
+                }
+
+                const ndial = data && data.ndial ? data.ndial.resultado : null;
+
+                if (ndial === "LIBERADO") {
+                    toast.current.show({ severity: "success", summary: "Gestión guardada", detail: "Agente liberado. Se cerrará la ficha.", life: 3000 });
+                    terminarGuardado();
+                    setTimeout(cerrarFichaNdial, 1500);
+                    return;
+                }
+
+                if (ndial === "SIN_RESPUESTA") {
+                    toast.current.show({ severity: "warn", summary: "Gestión guardada", detail: "No se pudo liberar al agente en ndial. Libérese desde ndial.", sticky: true });
+                }
+
+                terminarGuardado();
+            })
+            .catch((error) => {
+                // La gestión NO se grabó: el formulario queda abierto con lo digitado para volver a guardar
+                setShowLoading(false);
+                setIsDisabled(false);
+
+                const body = error && error.response ? error.response.data : null;
+                const ndial = body && body.ndial ? body.ndial.resultado : null;
+
+                let detalle = "No se pudo guardar la gestión. Intente nuevamente.";
+                if (ndial === "HABLANDO") detalle = "La llamada sigue activa. Cuelgue primero y luego guarde la gestión.";
+                else if (ndial === "RECHAZADO") detalle = "ndial no pudo liberar al agente. Intente nuevamente.";
+                else if (body && body.error) detalle = body.error;
+
+                toast.current.show({ severity: "warn", summary: "Gestión no guardada", detail: detalle, life: 8000 });
+            });
     };
 
     useEffect(() => {

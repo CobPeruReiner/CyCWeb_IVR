@@ -11,7 +11,7 @@ const {
   llamadasSinGestion,
   ubicacionGrabacion,
 } = require("../Services/audioGestion.service");
-const { enviarTipificacionNdial } = require("../Services/ndialTipificacion.service");
+const { enviarTipificacionNdial, NDIAL } = require("../Services/ndialTipificacion.service");
 
 dotenv.config({ path: "./.env" });
 
@@ -1115,6 +1115,25 @@ const saveGestion = async (req, res) => {
           )
         `;
 
+      // Tipificación en ndial: solo si la ficha se abrió desde ndial (trae el usuario del agente).
+      // Va ANTES de grabar: si ndial no libera al agente (p. ej. sigue hablando), la gestión no se graba
+      // y el gestor debe colgar y volver a guardar. Si ndial no responde, se graba igual.
+      let ndial = null;
+      if (vicidial && vicidial.ndial_user) {
+        ndial = await enviarTipificacionNdial({
+          referencia: `identificador ${identificador} (usuario CyC ${id_user})`,
+          user: vicidial.ndial_user,
+          idEfecto: idefecto,
+          fechaAgenda: fechaCompleta,
+          observacion,
+        });
+
+        if (ndial && (ndial.resultado === NDIAL.HABLANDO || ndial.resultado === NDIAL.RECHAZADO)) {
+          console.timeEnd("saveGestion_query_time");
+          return res.status(409).json({ success: false, ndial: { resultado: ndial.resultado } });
+        }
+      }
+
       // Insertar en la base de datos
       const [gestion] = await db.query(query, {
         replacements: [
@@ -1146,7 +1165,7 @@ const saveGestion = async (req, res) => {
       });
 
       console.log("===========================================");
-      console.log("Gestion insertada: ", gestion);
+      console.log("Gestion insertada: ", gestion, ndial ? `(ndial: ${ndial.resultado})` : "");
 
       // Enlace con la grabación de VICIdial (tabla aparte, no toca gestion_tmk).
       // No se espera: si falla, la gestión ya quedó grabada.
@@ -1158,18 +1177,6 @@ const saveGestion = async (req, res) => {
           idCartera: idcartera,
           idPersonal: id_user,
           vicidial,
-        });
-      }
-
-      // Tipificación en ndial: solo si la ficha se abrió desde ndial (trae el usuario del agente).
-      // No se espera: si falla, la gestión ya quedó grabada.
-      if (vicidial && vicidial.ndial_user) {
-        enviarTipificacionNdial({
-          idGestion: gestion,
-          user: vicidial.ndial_user,
-          idEfecto: idefecto,
-          fechaAgenda: fechaCompleta,
-          observacion,
         });
       }
 
@@ -1275,7 +1282,11 @@ const saveGestion = async (req, res) => {
 
       console.timeEnd("saveGestion_query_time");
 
-      return res.status(200).json({ success: true, gestion });
+      return res.status(200).json({
+        success: true,
+        gestion,
+        ...(ndial ? { ndial: { resultado: ndial.resultado } } : {}),
+      });
     } else {
       console.timeEnd("saveGestion_query_time");
 

@@ -18,6 +18,7 @@ import "./App.scss";
 
 import { PanelGestion } from "./pages/Panel/PanelGestion";
 import { AuditoriaLlamadas } from "./pages/Auditoria/AuditoriaLlamadas";
+import { FichaCerrada } from "./pages/Panel/FichaCerrada";
 
 import { Button } from "primereact/button";
 
@@ -243,6 +244,7 @@ const App = () => {
                             <Route path="/admin/gestion/:entityId?" exact component={PanelGestion} />
                             <Route path="/admin/vcdial/:paramIdentity?/:paramTelefono?/:paramUser?" exact component={PanelGestion} />
                             <Route path="/admin/auditoria/llamadas-sin-gestion" exact component={AuditoriaLlamadas} />
+                            <Route path="/admin/ficha-cerrada" exact component={FichaCerrada} />
                         </Switch>
 
                         {/*   

@@ -62,3 +62,20 @@ export const getVicidialCall = () => {
         uniqueid: primero(params, "uniqueid"),
     };
 };
+
+// Cierra la ficha que abrió ndial una vez que el agente fue liberado.
+// window.close() solo funciona si la pestaña la abrió un script (window.open); si el navegador no la
+// cierra (pestaña normal o ficha dentro de un iframe de ndial), se reemplaza por la pantalla
+// "Ficha cerrada" para que no se pueda volver a grabar sobre la misma llamada.
+export const RUTA_FICHA_CERRADA = "/admin/ficha-cerrada";
+
+export const cerrarFichaNdial = () => {
+    try {
+        window.close();
+    } catch (e) {
+        /* el navegador no permite cerrarla */
+    }
+    setTimeout(() => {
+        window.location.replace(`${window.location.pathname}${window.location.search}#${RUTA_FICHA_CERRADA}`);
+    }, 300);
+};
