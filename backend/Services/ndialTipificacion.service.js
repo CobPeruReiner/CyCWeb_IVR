@@ -5,7 +5,10 @@
 //
 // Datos que se envían:
 //   cod_usuario      -> usuario del agente en ndial (de la URL)
-//   cod_tipificacion -> IDEFECTO de la gestión (el "EFECTO" del formulario)
+//   cod_tipificacion -> cliente + cartera + acción + efecto + motivo + contacto, todo junto y sin separador
+//                       (motivo y contacto van en 0 si no hay). Ej.: 11 80 960 15063 0 46733 -> "118096015063046733"
+//                       Va como texto: pasa de 15 dígitos y como número JavaScript alteraría los últimos.
+//                       Solo se arma para ndial, no se guarda en nuestra base.
 //   fecha_agenda     -> "Programar gestión" (yyyy-MM-dd HH:mm:ss) o "" si no se programó
 //   observacion      -> observación de la gestión
 //   cerrar           -> 1 siempre, hasta que se haga la integración completa
@@ -26,6 +29,8 @@
 
 const axios = require("axios");
 const https = require("https");
+const { QueryTypes } = require("sequelize");
+const { db } = require("../config/database_v1");
 
 const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 
@@ -45,9 +50,29 @@ const limpiar = (v, max) => {
   return s.substring(0, max);
 };
 
-const armarPayload = ({ user, idEfecto, fechaAgenda, observacion }) => ({
+const idOCero = (v) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+// Código de tipificación que tiene cargado ndial. El cliente sale de la cartera y la acción del efecto.
+const armarCodTipificacion = async ({ idCartera, idEfecto, idMotivo, idContacto }) => {
+  const [fila] = await db.query(
+    `SELECT c.idcliente AS idCliente, e.IDACCION AS idAccion
+     FROM cartera c
+     INNER JOIN efecto e ON e.IDEFECTO = ?
+     WHERE c.id = ?`,
+    { replacements: [idEfecto, idCartera], type: QueryTypes.SELECT },
+  );
+  if (!fila || !idOCero(fila.idCliente) || !idOCero(fila.idAccion)) {
+    throw new Error(`sin cliente o acción para la cartera ${idCartera} y el efecto ${idEfecto}`);
+  }
+  return [fila.idCliente, idCartera, fila.idAccion, idEfecto, idOCero(idMotivo), idOCero(idContacto)].join("");
+};
+
+const armarPayload = ({ user, codTipificacion, fechaAgenda, observacion }) => ({
   cod_usuario: limpiar(user, 100),
-  cod_tipificacion: parseInt(idEfecto, 10),
+  cod_tipificacion: codTipificacion,
   fecha_agenda: fechaAgenda || "",
   observacion: limpiar(observacion, 500),
   cerrar: 1,
@@ -62,14 +87,22 @@ const interpretarRespuesta = (body) => {
   return /hablando/i.test(textoMsg(body.msg)) ? NDIAL.HABLANDO : NDIAL.RECHAZADO;
 };
 
-// Devuelve null si no corresponde enviar (sin URL configurada o sin usuario/efecto);
+// Devuelve null si no corresponde enviar (sin URL configurada o sin usuario);
 // si no, { resultado: NDIAL.*, msg } con el mensaje que devolvió ndial (solo para el log).
-const enviarTipificacionNdial = async ({ referencia, user, idEfecto, fechaAgenda, observacion }) => {
+const enviarTipificacionNdial = async ({ referencia, user, idCartera, idEfecto, idMotivo, idContacto, fechaAgenda, observacion }) => {
   const url = process.env.NDIAL_TIPIFICAR_URL;
-  if (!url) return null;
+  if (!url || !limpiar(user, 100)) return null;
 
-  const data = armarPayload({ user, idEfecto, fechaAgenda, observacion });
-  if (!data.cod_usuario || !Number.isFinite(data.cod_tipificacion)) return null;
+  let codTipificacion;
+  try {
+    codTipificacion = await armarCodTipificacion({ idCartera, idEfecto, idMotivo, idContacto });
+  } catch (error) {
+    // Sin código no se puede llamar a ndial: la gestión se graba y se avisa que se libere desde ndial
+    console.error(`[ndial] ${referencia} -> no se pudo armar cod_tipificacion:`, error.message);
+    return { resultado: NDIAL.SIN_RESPUESTA, msg: error.message };
+  }
+
+  const data = armarPayload({ user, codTipificacion, fechaAgenda, observacion });
 
   const config = {
     headers: { "Content-Type": "application/json" },
@@ -92,4 +125,4 @@ const enviarTipificacionNdial = async ({ referencia, user, idEfecto, fechaAgenda
   }
 };
 
-module.exports = { enviarTipificacionNdial, armarPayload, interpretarRespuesta, NDIAL };
+module.exports = { enviarTipificacionNdial, armarCodTipificacion, armarPayload, interpretarRespuesta, NDIAL };

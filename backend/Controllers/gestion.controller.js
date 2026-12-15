@@ -1123,7 +1123,10 @@ const saveGestion = async (req, res) => {
         ndial = await enviarTipificacionNdial({
           referencia: `identificador ${identificador} (usuario CyC ${id_user})`,
           user: vicidial.ndial_user,
+          idCartera: idcartera,
           idEfecto: idefecto,
+          idMotivo: idmotivo,
+          idContacto: idcontacto,
           fechaAgenda: fechaCompleta,
           observacion,
         });
